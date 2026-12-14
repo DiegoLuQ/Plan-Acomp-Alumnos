@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+build
+dist
+.env
+.env.*
+!.env.example
+storage/tutoriales/*
+!storage/tutoriales/.gitkeep
+public/uploads/*
+!public/uploads/.gitkeep
+*.log
+*.tmp
+*.tsbuildinfo
+.git
+.claude

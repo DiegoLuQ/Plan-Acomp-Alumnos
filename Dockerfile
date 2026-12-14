@@ -1,0 +1,31 @@
+FROM node:20-bookworm-slim
+
+# Ghostscript para compresión de PDFs y Chromium para generación vectorial de PDFs (Puppeteer)
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    ghostscript \
+    chromium \
+    fonts-liberation \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+ENV GS_BIN=gs
+ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+
+RUN npm ci
+
+COPY . .
+
+RUN mkdir -p /app/storage/tutoriales \
+  && npm run build
+
+EXPOSE 3000
+
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run start"]

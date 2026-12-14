@@ -1,0 +1,30 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ${COMPOSE_CONTAINER_NAME:-acompanamiento_app}
+    restart: always
+    expose:
+      - "${PORT:-3000}"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-3000}
+      GS_BIN: gs
+      VIRTUAL_HOST: ${VIRTUAL_HOST:?Defina VIRTUAL_HOST en .env}
+      VIRTUAL_PORT: ${PORT:-3000}
+      LETSENCRYPT_HOST: ${LETSENCRYPT_HOST:-${VIRTUAL_HOST}}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:?Defina LETSENCRYPT_EMAIL en .env}
+      DATABASE_URL: ${DATABASE_URL:?Defina DATABASE_URL en .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./storage:/app/storage
+    networks:
+      - red_produccion
+
+networks:
+  red_produccion:
+    external: true

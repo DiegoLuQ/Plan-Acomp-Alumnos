@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* tailwind.config.ts resuelve `font-sans` a `var(--font-sans), system-ui,
+       sans-serif`. Si --font-sans no existe, toda la declaración queda
+       inválida y el navegador cae a su serif por defecto (Times New Roman) en
+       html, que lo hereda la aplicación entera. Definirla aquí evita depender
+       de una fuente descargada en tiempo de build. */
+    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+      'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --primary: 224 76% 33%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 210 40% 96%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 224 76% 33%;
+    --radius: 0.5rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: 'rlig' 1, 'calt' 1;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   IMPRESIÓN — Vista nativa para exportar a PDF desde el navegador
+   ══════════════════════════════════════════════════════════ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 10mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #0f172a !important;
+    font-size: 10pt;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Todo lo que no forma parte del documento impreso */
+  .no-print,
+  nav,
+  aside,
+  header.app-header,
+  button:not(.print-keep) {
+    display: none !important;
+  }
+
+  .print-area {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+  }
+
+  /* Evita cortar una estrategia, tabla o sección de firmas a mitad de página */
+  .print-evitar-corte {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Nunca empieza una hoja nueva por sí solo: arrastra consigo el bloque anterior.
+     Se usa en las firmas, para que no queden aisladas en la última página. */
+  .print-unir-anterior {
+    break-before: avoid !important;
+    page-break-before: avoid !important;
+  }
+
+  /* Un título no puede quedar al pie de una hoja separado de lo que encabeza. */
+  .print-unir-siguiente {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .print-salto-antes {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  a[href]::after {
+    content: '';
+  }
+}
+
+/* Oculta en pantalla lo que solo debe verse impreso */
+.solo-impresion {
+  display: none;
+}
+
+@media print {
+  .solo-impresion {
+    display: block !important;
+  }
+}

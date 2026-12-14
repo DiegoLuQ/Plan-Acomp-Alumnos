@@ -1,0 +1,5 @@
+Email: admin@colegiomacaya.cl
+Contraseña: admin123
+Rol: ADMIN (Administrador)
+RUT: 11111111-1
+Colegio: Colegio Macaya (RBD: 12345)

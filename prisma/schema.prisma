@@ -1,0 +1,899 @@
+// Plataforma de Pautas de Acompañamiento Pedagógico (Decreto 67/2018)
+// Modelo de datos v2 — ver plan.md §3
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ══════════════════════════════════════════════════════════
+// ENUMS
+// ══════════════════════════════════════════════════════════
+
+/// SUPERADMIN es el único rol que opera por encima de un establecimiento:
+/// crea colegios y puede entrar a cualquiera. Todos los demás existen siempre
+/// dentro de un colegio concreto. Ver src/lib/permisos.ts.
+enum Rol {
+  SUPERADMIN
+  ADMIN
+  ESPECIALISTA
+  DOCENTE
+  DIRECTIVO
+  ASISTENTE_UTP
+  APODERADO
+}
+
+enum EstadoUsuario {
+  ACTIVO
+  INACTIVO
+  SUSPENDIDO
+  BLOQUEADO
+}
+
+enum EstadoEstudiante {
+  ACTIVO
+  RETIRADO
+  TRASLADADO
+  EGRESADO
+  SUSPENDIDO
+}
+
+enum EstadoMatricula {
+  VIGENTE
+  RETIRADA
+  TRASLADADA
+  CERRADA
+}
+
+enum ResultadoAcademico {
+  PENDIENTE
+  PROMOVIDO
+  PROMOVIDO_CON_CONDICIONES
+  REPITE
+  RETIRADO
+  EGRESADO
+}
+
+/// BORRADOR/EN_PROCESO: en elaboración. ELABORADA: pauta y carta de compromiso
+/// guardadas, falta subir los documentos firmados. FINALIZADA: hay al menos un
+/// PDF firmado (DocumentoPauta); es lo único que finaliza una pauta.
+enum EstadoPauta {
+  BORRADOR
+  EN_PROCESO
+  ELABORADA
+  FINALIZADA
+  ARCHIVADA
+}
+
+enum EstadoEstrategia {
+  PENDIENTE
+  EN_PROCESO
+  CUMPLIDA
+  NO_CUMPLIDA
+  DESCARTADA
+}
+
+/// Casillero de cada documento firmado de la pauta. Uno de cada tipo; con los
+/// tres (y todas las estrategias cerradas) la pauta queda FINALIZADA.
+enum TipoDocumentoPauta {
+  PAUTA_FIRMADA
+  CARTA_FIRMADA
+  CIERRE_PLAN
+}
+
+enum EstadoProcesoPromocion {
+  BORRADOR
+  EN_REVISION
+  APLICADO
+  ANULADO
+}
+
+enum Temporalidad {
+  SEMANAL
+  QUINCENAL
+  MENSUAL
+  BIMENSUAL
+  CADA_45_DIAS
+  SEMESTRAL
+  ANUAL
+  OTRO
+}
+
+enum SeccionCompromiso {
+  ESTABLECIMIENTO
+  FAMILIA
+}
+
+/// Progresión estándar del sistema escolar chileno.
+/// Los identificadores de enum no pueden comenzar con dígito.
+enum NivelEducativo {
+  PK
+  K
+  B1
+  B2
+  B3
+  B4
+  B5
+  B6
+  B7
+  B8
+  M1
+  M2
+  M3
+  M4
+  EGRESO
+}
+
+// ══════════════════════════════════════════════════════════
+// MULTI-TENANCY
+// ══════════════════════════════════════════════════════════
+
+model Colegio {
+  id      String  @id @default(uuid())
+  nombre  String
+  rbd     String  @unique
+  logoUrl String?
+  activo  Boolean @default(true)
+
+  // Configuración del portal público de consulta
+  consultaPublicaActiva Boolean @default(true)
+  consultaRequierePin   Boolean @default(true)
+  consultaVigenciaDias  Int     @default(180)
+
+  usuarios                  Usuario[]
+  estudiantes               Estudiante[]
+  apoderados                Apoderado[]
+  periodos                  PeriodoEscolar[]
+  cursos                    Curso[]
+  matriculas                Matricula[]
+  pautas                    PautaAcompanamiento[]
+  estrategiasPersonalizadas EstrategiaBase[]
+  estrategiasOcultas        EstrategiaOculta[]
+  responsablesOcultos       ResponsableOculto[]
+  permisosRoles             PermisosRol[]
+  responsables              ResponsableCatalogo[]
+  contactosResponsables     ResponsableContacto[]
+  accesosConsulta           AccesoConsulta[]
+  procesosPromocion         ProcesoPromocion[]
+  compromisosCatalogo       CompromisoCatalogo[]
+  documentosPauta           DocumentoPauta[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PeriodoEscolar {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  anio         Int
+  activo       Boolean   @default(false)
+  cerrado      Boolean   @default(false)
+  fechaInicio  DateTime?
+  fechaTermino DateTime?
+
+  cursos             Curso[]
+  matriculas         Matricula[]
+  pautas             PautaAcompanamiento[]
+  promocionesOrigen  ProcesoPromocion[]    @relation("PeriodoOrigen")
+  promocionesDestino ProcesoPromocion[]    @relation("PeriodoDestino")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([colegioId, anio])
+  @@index([colegioId, activo])
+}
+
+// ══════════════════════════════════════════════════════════
+// USUARIOS Y APODERADOS
+// ══════════════════════════════════════════════════════════
+
+/// Identidad de una persona, única en toda la plataforma.
+///
+/// Aquí viven el nombre, el RUT, el correo y **todas las credenciales**: una
+/// persona tiene una sola contraseña aunque trabaje en varios colegios. El
+/// vínculo con cada establecimiento es un `Usuario` (membresía).
+model Persona {
+  id     String @id @default(uuid())
+  rut    String @unique
+  nombre String
+  email  String @unique
+
+  passwordHash        String
+  debeCambiarPassword Boolean   @default(true)
+  resetTokenHash      String?
+  resetTokenExpires   DateTime?
+  ultimoAcceso        DateTime?
+  intentosFallidos    Int       @default(0)
+  bloqueadoHasta      DateTime?
+
+  membresias Usuario[]
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([email])
+}
+
+/// Membresía de una persona en un establecimiento: qué rol tiene y en qué
+/// estado está **en ese colegio**. Una persona con dos membresías trabaja en
+/// dos colegios, con rol propio en cada uno.
+///
+/// Conserva el nombre `Usuario` y su `id` a propósito: todas las claves
+/// foráneas del sistema (creador de pauta, evaluador, profesor jefe, quien
+/// generó un PIN, quien ejecutó una promoción) apuntan aquí, y deben seguir
+/// atadas al colegio donde ocurrió el acto, no a la persona en abstracto.
+model Usuario {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  personaId String
+  persona   Persona @relation(fields: [personaId], references: [id], onDelete: Cascade)
+
+  rol    Rol           @default(DOCENTE)
+  estado EstadoUsuario @default(ACTIVO)
+
+  apoderado             Apoderado?
+  cursosJefatura        Curso[]                 @relation("ProfesorJefe")
+  pautasCreadas         PautaAcompanamiento[]   @relation("CreadorPauta")
+  pautasCoCreadas       PautaCoCreador[]
+  seguimientos          SeguimientoEstrategia[]
+  pinesGenerados        AccesoConsulta[]
+  promocionesEjecutadas ProcesoPromocion[]
+  documentosSubidos     DocumentoPauta[]
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([colegioId, personaId])
+  @@index([colegioId, rol, estado])
+  @@index([personaId])
+}
+
+model Apoderado {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  rut      String
+  nombre   String
+  email    String?
+  telefono String?
+  activo   Boolean @default(true)
+
+  /// Vínculo opcional a una cuenta con rol APODERADO.
+  /// Si es null, el apoderado solo accede por el portal público (RUT + PIN).
+  usuarioId String?  @unique
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  estudiantes ApoderadoEstudiante[]
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([colegioId, rut])
+  @@index([colegioId, email])
+}
+
+model ApoderadoEstudiante {
+  apoderadoId  String
+  apoderado    Apoderado  @relation(fields: [apoderadoId], references: [id], onDelete: Cascade)
+  estudianteId String
+  estudiante   Estudiante @relation(fields: [estudianteId], references: [id], onDelete: Cascade)
+
+  parentesco String?
+  esTitular  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@id([apoderadoId, estudianteId])
+  @@index([estudianteId])
+}
+
+// ══════════════════════════════════════════════════════════
+// ESTUDIANTES, CURSOS Y MATRÍCULAS
+// ══════════════════════════════════════════════════════════
+
+model Estudiante {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  rut             String
+  nombres         String
+  apellidos       String
+  fechaNacimiento DateTime?
+  estado          EstadoEstudiante @default(ACTIVO)
+
+  matriculas        Matricula[]
+  apoderados        ApoderadoEstudiante[]
+  pautas            PautaAcompanamiento[]
+  accesosConsulta   AccesoConsulta[]
+  detallesPromocion ProcesoPromocionDetalle[]
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([colegioId, rut])
+  @@index([colegioId, estado])
+  @@index([colegioId, apellidos])
+}
+
+model Curso {
+  id        String         @id @default(uuid())
+  colegioId String
+  colegio   Colegio        @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+  periodoId String
+  periodo   PeriodoEscolar @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+
+  nivel  NivelEducativo
+  letra  String
+  nombre String
+  activo Boolean        @default(true)
+
+  profesorJefeId String?
+  profesorJefe   Usuario? @relation("ProfesorJefe", fields: [profesorJefeId], references: [id], onDelete: SetNull)
+
+  matriculas         Matricula[]
+  promocionesDestino ProcesoPromocionDetalle[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([colegioId, periodoId, nivel, letra])
+  @@index([colegioId, periodoId])
+  @@index([profesorJefeId])
+}
+
+/// Vincula a un estudiante con un curso dentro de un año escolar concreto.
+/// Es la pieza que hace posible el multi-año real y el proceso de promoción.
+model Matricula {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  estudianteId String
+  estudiante   Estudiante     @relation(fields: [estudianteId], references: [id], onDelete: Restrict)
+  periodoId    String
+  periodo      PeriodoEscolar @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+  cursoId      String
+  curso        Curso          @relation(fields: [cursoId], references: [id], onDelete: Restrict)
+
+  cursoTexto  String
+  numeroLista Int?
+
+  estado    EstadoMatricula    @default(VIGENTE)
+  resultado ResultadoAcademico @default(PENDIENTE)
+
+  // Cierre académico del año — alimenta la sugerencia de promoción
+  promedioFinal         Float?
+  porcentajeAsistencia  Float?
+  asignaturasReprobadas Int    @default(0)
+
+  fechaIngreso DateTime  @default(now())
+  fechaRetiro  DateTime?
+  motivoRetiro String?
+
+  pautas           PautaAcompanamiento[]
+  detallePromocion ProcesoPromocionDetalle[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([estudianteId, periodoId])
+  @@index([colegioId, periodoId, estado])
+  @@index([cursoId])
+}
+
+// ══════════════════════════════════════════════════════════
+// PAUTAS
+// ══════════════════════════════════════════════════════════
+
+model PautaAcompanamiento {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  periodoId String
+  periodo   PeriodoEscolar @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+
+  estudianteId String
+  estudiante   Estudiante @relation(fields: [estudianteId], references: [id], onDelete: Restrict)
+
+  matriculaId String?
+  matricula   Matricula? @relation(fields: [matriculaId], references: [id], onDelete: SetNull)
+
+  /// Snapshot en texto del curso al momento de guardar la pauta.
+  /// Aunque el estudiante cambie de curso, repita o egrese, la pauta impresa
+  /// conserva para siempre el curso que tenía cuando se creó.
+  cursoTexto String
+
+  creadorId   String
+  creador     Usuario          @relation("CreadorPauta", fields: [creadorId], references: [id], onDelete: Restrict)
+  coCreadores PautaCoCreador[]
+
+  estado  EstadoPauta @default(BORRADOR)
+  version Int         @default(1)
+
+  objetivoGeneral         String  @db.Text
+  promedioFinal           Float?
+  porcentajeAsistencia    Float?
+  asignaturasReprobadas   Int     @default(0)
+  riesgoRepitencia        Boolean @default(false)
+  estudianteRepite        Boolean @default(false)
+  promovidoSinCondiciones Boolean @default(false)
+
+  /// Control explícito de publicación al portal de apoderados.
+  /// Nada se muestra a la familia hasta que el equipo lo autoriza.
+  visibleApoderado  Boolean   @default(false)
+  fechaFinalizacion DateTime?
+
+  estrategiasSeleccionadas EstrategiaPauta[]
+  compromisosOtrosFamilia  String?           @db.Text
+  compromisosFechaInicio   DateTime?
+  compromisosFechaTermino  DateTime?
+  compromisosSeleccionados CompromisoPauta[]
+  documentos               DocumentoPauta[]
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([colegioId, periodoId, estado])
+  @@index([estudianteId, periodoId])
+  @@index([creadorId])
+  @@index([colegioId, deletedAt])
+  @@index([matriculaId])
+}
+
+/// PDF firmado de la pauta y/o la carta de compromiso (máximo 3 por pauta).
+/// Se guarda en la base y no en disco: queda bajo el mismo aislamiento por
+/// colegio que el resto (está en MODELOS_TENANT) y entra en los respaldos.
+/// Nunca seleccionar `contenido` en listados: solo al descargar.
+model DocumentoPauta {
+  id        String              @id @default(uuid())
+  colegioId String
+  colegio   Colegio             @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+  pautaId   String
+  pauta     PautaAcompanamiento @relation(fields: [pautaId], references: [id], onDelete: Cascade)
+
+  tipo          TipoDocumentoPauta
+  nombreArchivo String
+  tamano        Int
+  /// MEDIUMBLOB: hasta 16 MB; el límite real por archivo lo pone la aplicación.
+  contenido     Bytes  @db.MediumBlob
+
+  subidoPorId String
+  subidoPor   Usuario @relation(fields: [subidoPorId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@unique([pautaId, tipo])
+  @@index([colegioId, pautaId])
+  @@index([pautaId])
+  @@index([subidoPorId])
+}
+
+model PautaCoCreador {
+  pautaId   String
+  pauta     PautaAcompanamiento @relation(fields: [pautaId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   Usuario             @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  createdAt DateTime            @default(now())
+
+  @@id([pautaId, usuarioId])
+  @@index([usuarioId])
+}
+
+// ══════════════════════════════════════════════════════════
+// DIMENSIONES, ESTRATEGIAS Y SEGUIMIENTO
+// ══════════════════════════════════════════════════════════
+
+model Dimension {
+  id     String @id @default(uuid())
+  codigo String @unique
+  nombre String
+  color  String @default("blue")
+  orden  Int    @default(0)
+
+  catalogo    EstrategiaBase[]
+  estrategias EstrategiaPauta[]
+}
+
+model EstrategiaBase {
+  id          String    @id @default(uuid())
+  dimensionId String
+  dimension   Dimension @relation(fields: [dimensionId], references: [id], onDelete: Restrict)
+
+  titulo String
+  orden  Int     @default(0)
+  activo Boolean @default(true)
+
+  /// null = estrategia global del catálogo oficial.
+  /// Con valor = estrategia personalizada, aislada por FK real al colegio.
+  colegioId String?
+  colegio   Colegio? @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+
+  usos     EstrategiaPauta[]
+  ocultaEn EstrategiaOculta[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dimensionId, activo])
+  @@index([colegioId])
+}
+
+/// Estrategia del catálogo oficial que un colegio decidió no ofrecer.
+/// El catálogo global no se toca: cada establecimiento solo lo filtra para sí.
+model EstrategiaOculta {
+  colegioId        String
+  colegio          Colegio        @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  estrategiaBaseId String
+  estrategiaBase   EstrategiaBase @relation(fields: [estrategiaBaseId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([colegioId, estrategiaBaseId])
+  @@index([estrategiaBaseId])
+}
+
+model EstrategiaPauta {
+  id      String              @id @default(uuid())
+  pautaId String
+  pauta   PautaAcompanamiento @relation(fields: [pautaId], references: [id], onDelete: Cascade)
+
+  dimensionId String
+  dimension   Dimension @relation(fields: [dimensionId], references: [id], onDelete: Restrict)
+
+  /// Trazabilidad al catálogo: permite reportería agregada
+  /// sin perder el snapshot del título.
+  estrategiaBaseId String?
+  estrategiaBase   EstrategiaBase? @relation(fields: [estrategiaBaseId], references: [id], onDelete: SetNull)
+
+  titulo          String
+  esPersonalizada Boolean @default(false)
+
+  responsables        EstrategiaResponsable[]
+  responsablesOtros   String?
+  temporalidad        Temporalidad            @default(MENSUAL)
+  temporalidadDetalle String?
+
+  observacion String? @db.Text
+  orden       Int     @default(0)
+  activo      Boolean @default(true)
+
+  seguimientos SeguimientoEstrategia[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pautaId])
+  @@index([estrategiaBaseId])
+  @@index([dimensionId])
+}
+
+model ResponsableCatalogo {
+  id     String  @id @default(uuid())
+  nombre String
+  activo Boolean @default(true)
+  orden  Int     @default(0)
+
+  colegioId String?
+  colegio   Colegio? @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+
+  /// El correo no se configura: es el del profesor jefe del curso del
+  /// estudiante (Curso.profesorJefe), y se resuelve al momento de avisar.
+  esProfesorJefe Boolean @default(false)
+
+  estrategias EstrategiaResponsable[]
+  ocultoEn    ResponsableOculto[]
+  contactos   ResponsableContacto[]
+
+  @@unique([colegioId, nombre])
+  @@index([colegioId, activo])
+}
+
+/// Permisos de un rol personalizados por un colegio (/admin/roles). Sin fila,
+/// el rol usa la matriz por defecto de src/lib/permisos.ts. Solo se guardan
+/// roles configurables y permisos delegables; ver `permisosEfectivos`.
+model PermisosRol {
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  rol       Rol
+  /// Lista de permisos (Permiso[]) como JSON.
+  permisos  Json
+
+  updatedAt DateTime @updatedAt
+
+  @@id([colegioId, rol])
+}
+
+/// Responsable del catálogo oficial que un colegio decidió no ofrecer.
+/// Mismo criterio que EstrategiaOculta: el catálogo global no se toca.
+model ResponsableOculto {
+  colegioId     String
+  colegio       Colegio             @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  responsableId String
+  responsable   ResponsableCatalogo @relation(fields: [responsableId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([colegioId, responsableId])
+  @@index([responsableId])
+}
+
+/// Correo de un responsable EN un colegio. Va aparte del catálogo porque los
+/// responsables oficiales (colegioId null) son compartidos: "UTP" es una fila
+/// para todos, pero cada colegio tiene su propio correo de UTP. Uno por
+/// responsable y colegio. Modelo tenant (está en MODELOS_TENANT).
+model ResponsableContacto {
+  colegioId     String
+  colegio       Colegio             @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+  responsableId String
+  responsable   ResponsableCatalogo @relation(fields: [responsableId], references: [id], onDelete: Cascade)
+
+  email String @db.VarChar(191)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([colegioId, responsableId])
+  @@index([responsableId])
+}
+
+model EstrategiaResponsable {
+  estrategiaPautaId String
+  estrategiaPauta   EstrategiaPauta     @relation(fields: [estrategiaPautaId], references: [id], onDelete: Cascade)
+  responsableId     String
+  responsable       ResponsableCatalogo @relation(fields: [responsableId], references: [id], onDelete: Cascade)
+
+  @@id([estrategiaPautaId, responsableId])
+  @@index([responsableId])
+}
+
+model SeguimientoEstrategia {
+  id                String          @id @default(uuid())
+  estrategiaPautaId String
+  estrategiaPauta   EstrategiaPauta @relation(fields: [estrategiaPautaId], references: [id], onDelete: Cascade)
+
+  evaluadorId String
+  evaluador   Usuario @relation(fields: [evaluadorId], references: [id], onDelete: Restrict)
+
+  fecha       DateTime         @default(now())
+  estado      EstadoEstrategia @default(PENDIENTE)
+  observacion String           @db.Text
+
+  /// Por defecto la bitácora es interna. El equipo decide entrada por entrada
+  /// qué se comparte con la familia en el portal.
+  visibleApoderado Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([estrategiaPautaId, fecha])
+  @@index([evaluadorId])
+}
+
+// ══════════════════════════════════════════════════════════
+// PORTAL PÚBLICO DE CONSULTA (APODERADOS Y ESTUDIANTES)
+// ══════════════════════════════════════════════════════════
+
+/// PIN de consulta asociado a un estudiante. Se entrega al apoderado por
+/// correo o en papel. Nunca se almacena en claro ni se puede recuperar:
+/// si se pierde, se genera uno nuevo y el anterior queda revocado.
+model AccesoConsulta {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  estudianteId String
+  estudiante   Estudiante @relation(fields: [estudianteId], references: [id], onDelete: Cascade)
+
+  pinHash String
+
+  generadoPorId String?
+  generadoPor   Usuario?  @relation(fields: [generadoPorId], references: [id], onDelete: SetNull)
+  enviadoA      String?
+  enviadoEn     DateTime?
+
+  expiraEn    DateTime
+  revocado    Boolean   @default(false)
+  usosTotales Int       @default(0)
+  ultimoUso   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([colegioId, estudianteId, revocado])
+  @@index([expiraEn])
+  @@index([generadoPorId])
+}
+
+/// Registro de intentos del portal público. Base del rate limiting y de la
+/// detección de enumeración de RUT. Se purga a los 90 días.
+model IntentoConsulta {
+  id            String   @id @default(uuid())
+  rutConsultado String
+  ip            String
+  userAgent     String?  @db.Text
+  exito         Boolean
+  motivoFallo   String?
+  createdAt     DateTime @default(now())
+
+  @@index([rutConsultado, createdAt])
+  @@index([ip, createdAt])
+}
+
+// ══════════════════════════════════════════════════════════
+// PROMOCIÓN DE AÑO ESCOLAR
+// ══════════════════════════════════════════════════════════
+
+/// Tabla de progresión estándar del sistema escolar chileno.
+/// Se puebla una sola vez en el seed y es global (no por colegio).
+model ProgresionNivel {
+  nivelOrigen  NivelEducativo @id
+  nivelDestino NivelEducativo
+}
+
+/// Lote de promoción de un período a otro. Se genera como propuesta,
+/// se revisa caso a caso y luego se aplica de forma idempotente.
+model ProcesoPromocion {
+  id        String  @id @default(uuid())
+  colegioId String
+  colegio   Colegio @relation(fields: [colegioId], references: [id], onDelete: Restrict)
+
+  periodoOrigenId  String
+  periodoOrigen    PeriodoEscolar @relation("PeriodoOrigen", fields: [periodoOrigenId], references: [id], onDelete: Restrict)
+  periodoDestinoId String
+  periodoDestino   PeriodoEscolar @relation("PeriodoDestino", fields: [periodoDestinoId], references: [id], onDelete: Restrict)
+
+  estado EstadoProcesoPromocion @default(BORRADOR)
+
+  ejecutadoPorId String
+  ejecutadoPor   Usuario @relation(fields: [ejecutadoPorId], references: [id], onDelete: Restrict)
+
+  generadoEn DateTime  @default(now())
+  aplicadoEn DateTime?
+
+  totalEstudiantes Int @default(0)
+  totalPromovidos  Int @default(0)
+  totalRepitentes  Int @default(0)
+  totalEgresados   Int @default(0)
+
+  detalles ProcesoPromocionDetalle[]
+
+  @@unique([colegioId, periodoOrigenId, periodoDestinoId])
+  @@index([colegioId, estado])
+  @@index([periodoOrigenId])
+  @@index([periodoDestinoId])
+  @@index([ejecutadoPorId])
+}
+
+model ProcesoPromocionDetalle {
+  id        String           @id @default(uuid())
+  procesoId String
+  proceso   ProcesoPromocion @relation(fields: [procesoId], references: [id], onDelete: Cascade)
+
+  estudianteId String
+  estudiante   Estudiante @relation(fields: [estudianteId], references: [id], onDelete: Cascade)
+
+  matriculaOrigenId String
+  matriculaOrigen   Matricula @relation(fields: [matriculaOrigenId], references: [id], onDelete: Cascade)
+
+  cursoOrigenTexto     String
+  nivelDestinoSugerido NivelEducativo?
+  cursoDestinoId       String?
+  cursoDestino         Curso?          @relation(fields: [cursoDestinoId], references: [id], onDelete: SetNull)
+
+  resultado        ResultadoAcademico @default(PENDIENTE)
+  motivoSugerencia String?            @db.Text
+  requiereRevision Boolean            @default(false)
+  aplicado         Boolean            @default(false)
+  observacion      String?            @db.Text
+
+  @@unique([procesoId, estudianteId])
+  @@index([procesoId, resultado])
+  @@index([procesoId, requiereRevision])
+  @@index([estudianteId])
+  @@index([matriculaOrigenId])
+  @@index([cursoDestinoId])
+}
+
+// ══════════════════════════════════════════════════════════
+// AUDITORÍA
+// ══════════════════════════════════════════════════════════
+
+/// Sin claves foráneas de forma deliberada: los logs deben sobrevivir a la
+/// eliminación de cualquier entidad referida.
+model LogAuditoria {
+  id        String  @id @default(uuid())
+  colegioId String
+  usuarioId String?
+  actorTipo String  @default("USUARIO")
+
+  accion    String
+  entidad   String
+  entidadId String
+  detalles  Json?
+
+  ip        String?
+  userAgent String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([colegioId, createdAt])
+  @@index([entidad, entidadId])
+  @@index([usuarioId, createdAt])
+}
+
+// ══════════════════════════════════════════════════════════
+// CARTA DE COMPROMISO (ANEXO 7 - DECRETO 67/2018)
+// ══════════════════════════════════════════════════════════
+
+model CompromisoCatalogo {
+  id        String            @id @default(uuid())
+  seccion   SeccionCompromiso
+  categoria String?
+  texto     String            @db.Text
+  orden     Int               @default(0)
+  activo    Boolean           @default(true)
+
+  colegioId String?
+  colegio   Colegio?          @relation(fields: [colegioId], references: [id], onDelete: Cascade)
+
+  usos CompromisoPauta[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([colegioId, seccion, activo])
+}
+
+model CompromisoPauta {
+  id      String              @id @default(uuid())
+  pautaId String
+  pauta   PautaAcompanamiento @relation(fields: [pautaId], references: [id], onDelete: Cascade)
+
+  compromisoBaseId String?
+  compromisoBase   CompromisoCatalogo? @relation(fields: [compromisoBaseId], references: [id], onDelete: SetNull)
+
+  seccion   SeccionCompromiso
+  categoria String?
+  texto     String            @db.Text
+  asumido   Boolean           @default(true)
+  orden     Int               @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pautaId])
+  @@index([compromisoBaseId])
+}
+
+/// Videos tutoriales globales de la plataforma (subidos por SUPERADMIN al servidor).
+model Tutorial {
+  id            String   @id @default(uuid())
+  titulo        String
+  descripcion   String   @db.Text
+  fecha         DateTime
+  duracion      String
+  archivo       String
+  nombreArchivo String
+  mimeType      String
+  tamano        Int
+  subidoPorId   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([fecha])
+}
