@@ -457,9 +457,7 @@ model PautaAcompanamiento {
 }
 
 /// PDF firmado de la pauta y/o la carta de compromiso (máximo 3 por pauta).
-/// Se guarda en la base y no en disco: queda bajo el mismo aislamiento por
-/// colegio que el resto (está en MODELOS_TENANT) y entra en los respaldos.
-/// Nunca seleccionar `contenido` en listados: solo al descargar.
+/// El archivo se guarda en disco (`storage/documentos/`) y en la base solo la ruta.
 model DocumentoPauta {
   id        String              @id @default(uuid())
   colegioId String
@@ -470,8 +468,8 @@ model DocumentoPauta {
   tipo          TipoDocumentoPauta
   nombreArchivo String
   tamano        Int
-  /// MEDIUMBLOB: hasta 16 MB; el límite real por archivo lo pone la aplicación.
-  contenido     Bytes  @db.MediumBlob
+  /// Ruta relativa dentro de `storage/` (ej. "documentos/<uuid>.pdf").
+  ruta          String
 
   subidoPorId String
   subidoPor   Usuario @relation(fields: [subidoPorId], references: [id], onDelete: Restrict)

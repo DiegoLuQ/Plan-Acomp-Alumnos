@@ -1,5 +1,8 @@
 'use server';
 
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
@@ -7,6 +10,7 @@ import { getContexto } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { exigir } from '@/lib/permisos';
 import { registrarAuditoria } from '@/lib/audit';
+import { DIR_DOCUMENTOS, resolverRutaStorage } from '@/lib/storage';
 import { EstadoPauta, Prisma, TipoDocumentoPauta } from '@prisma/client';
 import { ETIQUETA_ESTADO_PAUTA } from '@/lib/utils';
 import {
@@ -123,6 +127,12 @@ export async function subirDocumentosPauta(_prev: EstadoAccion, formData: FormDa
   // Solo el nombre visible; nunca se usa como ruta.
   const nombreArchivo = (archivo.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'documento.pdf').slice(0, 180);
 
+  await fs.mkdir(DIR_DOCUMENTOS, { recursive: true });
+  const archivoDisco = `${crypto.randomUUID()}.pdf`;
+  const rutaRelativa = `documentos/${archivoDisco}`;
+  const rutaAbsoluta = path.join(DIR_DOCUMENTOS, archivoDisco);
+  await fs.writeFile(rutaAbsoluta, contenido);
+
   let nuevoEstado: 'FINALIZADA' | 'EN_PROCESO' | null = null;
   try {
     // Pertenencia ya verificada con el cliente tenant; aquí escribe el base,
@@ -137,7 +147,7 @@ export async function subirDocumentosPauta(_prev: EstadoAccion, formData: FormDa
           tipo: tipo.data,
           nombreArchivo,
           tamano: contenido.length,
-          contenido,
+          ruta: rutaRelativa,
           colegioId: sesion.colegioId,
           pautaId: pauta.id,
           subidoPorId: sesion.usuarioId,
@@ -170,6 +180,7 @@ export async function subirDocumentosPauta(_prev: EstadoAccion, formData: FormDa
       return null;
     });
   } catch (e) {
+    await fs.unlink(rutaAbsoluta).catch(() => {});
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       return { error: `Ya hay un documento en "${etiqueta}". Elimínelo para subir otro.` };
     }
@@ -227,7 +238,7 @@ export async function eliminarDocumentoPauta(documentoId: string): Promise<Estad
   const { db } = await getContexto();
   const documento = await db.documentoPauta.findFirst({
     where: { id: documentoId },
-    select: { id: true, pautaId: true, nombreArchivo: true, tipo: true },
+    select: { id: true, pautaId: true, nombreArchivo: true, tipo: true, ruta: true },
   });
   if (!documento) return { error: 'Documento no encontrado.' };
 
@@ -269,6 +280,8 @@ export async function eliminarDocumentoPauta(documentoId: string): Promise<Estad
 
     return siguienteEstado;
   });
+
+  await fs.unlink(resolverRutaStorage(documento.ruta)).catch(() => {});
 
   await registrarAuditoria({
     colegioId: sesion.colegioId,

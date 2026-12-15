@@ -25,3 +25,5 @@ public/uploads/*
 !public/uploads/.gitkeep
 storage/tutoriales/*
 !storage/tutoriales/.gitkeep
+storage/documentos/*
+!storage/documentos/.gitkeep

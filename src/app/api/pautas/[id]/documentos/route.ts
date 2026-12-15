@@ -1,3 +1,6 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -8,6 +11,7 @@ import { puede } from '@/lib/permisos';
 import { registrarAuditoria } from '@/lib/audit';
 import { prisma } from '@/lib/prisma';
 import { optimizarPdf } from '@/lib/pdf-optimizer';
+import { DIR_DOCUMENTOS } from '@/lib/storage';
 import {
   CASILLEROS_DOCUMENTO,
   ETIQUETA_TIPO_DOCUMENTO,
@@ -195,6 +199,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     archivo.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'documento.pdf'
   ).slice(0, 180);
 
+  await fs.mkdir(DIR_DOCUMENTOS, { recursive: true });
+  const archivoDisco = `${crypto.randomUUID()}.pdf`;
+  const rutaRelativa = `documentos/${archivoDisco}`;
+  const rutaAbsoluta = path.join(DIR_DOCUMENTOS, archivoDisco);
+  await fs.writeFile(rutaAbsoluta, contenido);
+
   let nuevoEstado: 'FINALIZADA' | 'EN_PROCESO' | null = null;
   try {
     nuevoEstado = await prisma.$transaction(async (tx) => {
@@ -207,7 +217,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           tipo,
           nombreArchivo,
           tamano: contenido.length,
-          contenido: Buffer.from(contenido),
+          ruta: rutaRelativa,
           colegioId: sesion.colegioId,
           pautaId: pauta.id,
           subidoPorId: sesion.usuarioId,
@@ -251,6 +261,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       return null;
     });
   } catch (e) {
+    await fs.unlink(rutaAbsoluta).catch(() => {});
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       return NextResponse.json(
         { error: `Ya hay un documento en "${etiqueta}". Elimínelo para subir otro.` },

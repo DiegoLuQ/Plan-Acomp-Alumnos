@@ -8,6 +8,8 @@ dist
 !.env.example
 storage/tutoriales/*
 !storage/tutoriales/.gitkeep
+storage/documentos/*
+!storage/documentos/.gitkeep
 public/uploads/*
 !public/uploads/.gitkeep
 *.log
