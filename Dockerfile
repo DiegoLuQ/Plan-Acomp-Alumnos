@@ -9,7 +9,6 @@ RUN apt-get update \
     ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-ENV NODE_ENV=production
 ENV GS_BIN=gs
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
@@ -25,6 +24,8 @@ COPY . .
 
 RUN mkdir -p /app/storage/tutoriales \
   && npm run build
+
+ENV NODE_ENV=production
 
 EXPOSE 3000
 
