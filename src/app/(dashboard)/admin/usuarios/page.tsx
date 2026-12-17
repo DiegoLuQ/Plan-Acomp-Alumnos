@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { EstadoUsuario } from '@prisma/client';
-import { Upload } from 'lucide-react';
+import { Download, Upload } from 'lucide-react';
 
 import { Contenedor, EncabezadoPagina } from '@/components/layout/encabezado-pagina';
 import { Badge, Button, Card } from '@/components/ui';
@@ -116,6 +116,16 @@ export default async function UsuariosPage({
                 valorActual={esTodos ? 'todos' : (colegioObjetivo?.id ?? sesion.colegioId)}
               />
             )}
+            <a
+              href={`/admin/usuarios/exportar?colegio=${encodeURIComponent(
+                esTodos ? 'todos' : (colegioObjetivo?.id ?? sesion.colegioId),
+              )}`}
+            >
+              <Button variante="contorno">
+                <Download className="w-4 h-4" />
+                Descargar Excel
+              </Button>
+            </a>
             <Link href="/admin/usuarios/importar">
               <Button variante="contorno">
                 <Upload className="w-4 h-4" />
